@@ -269,7 +269,7 @@ The author thanks Dr. Phan Quynh Chi and Dr. Miho Nakahara-Tsubota for testing c
 
 ## Supporting research and humanitarian activities
 
-cpDraw is freely available under the MIT License. If you find this software useful, please consider supporting scientific research, natural history collections, or humanitarian activities through donations to universities, museums, botanical institutions, or organizations of the International Red Cross and Red Crescent Movement.
+cpDraw is freely available under the MIT License. If you find this software useful, please consider supporting scientific research, natural history collections, or humanitarian activities through donations to universities, museums, botanical gardens, herbaria, or organizations of the International Red Cross and Red Crescent Movement.
 
 Such donations are entirely voluntary and are not required to use cpDraw.
 
