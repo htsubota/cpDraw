@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-message: "If you use cpDraw, please cite this software using the metadata in this file."
+message: "If you use cpDraw, please cite the associated publication in Hikobia."
 title: "cpDraw"
 abstract: "A stand-alone Python command-line program for generating editable circular plastid genome maps from annotated GenBank files."
 type: software
@@ -7,12 +7,15 @@ version: "1.0.0"
 date-released: "2026-10-29"
 doi: "10.5281/zenodo.23771064"
 repository-code: "https://github.com/htsubota/cpDraw"
+
 authors:
   - family-names: "Tsubota"
     given-names: "Hiromi"
     affiliation: "Hiroshima University"
     orcid: "https://orcid.org/0000-0003-3111-4441"
+
 license: MIT
+
 keywords:
   - "plastid genome"
   - "chloroplast genome"
@@ -20,3 +23,21 @@ keywords:
   - "circular genome map"
   - "GenBank"
   - "SVG"
+
+preferred-citation:
+  type: article
+  authors:
+    - family-names: "Tsubota"
+      given-names: "Hiromi"
+      affiliation: "Hiroshima University"
+      orcid: "https://orcid.org/0000-0003-3111-4441"
+  title: "cpDraw: a Python-based tool for generating editable circular plastid genome maps"
+  journal: "Hikobia"
+  volume: 19
+  issue: 4
+  start: 225
+  end: 231
+  year: 2026
+  month: 12
+  date-published: "2026-12-27"
+  doi: "10.60287/hikobia.19.4_225"
