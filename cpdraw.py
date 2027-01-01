@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-cpDraw v1.0.0
+cpDraw v1.0.1
 
 A stand-alone Python program for generating editable circular
 plastid genome maps from annotated GenBank files.
@@ -21,15 +21,27 @@ See the LICENSE file for details.
 """
 
 from __future__ import annotations
-import argparse, json, math, re, sys
+import argparse, json, math, re, stat, sys
 from collections import Counter
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-VERSION = "1.0.0"
+# cpDraw version history
+# v1.0.0  Initial public release
+# v1.0.1  Security and robustness improvements. Drawing and label-placement
+#         algorithms are unchanged from v1.0.0.
+VERSION = "1.0.1"
 PROGRAM_NAME = "cpDraw"
 LEGACY_PROGRAM = "plastome_draw"
 LEGACY_VERSION = "1.1.8"
+
+# Resource limits are intentionally generous for ordinary plastomes. They
+# prevent accidental or hostile inputs from requesting unbounded work while
+# leaving the drawing algorithm and normal output unchanged.
+MAX_INPUT_BYTES = 50 * 1024 * 1024
+MAX_SEQUENCE_LENGTH = 5_000_000
+MAX_FEATURES = 100_000
+MAX_GC_BARS = 20_000
 
 PALETTE = {
     "photosystem I": "#00733E", "photosystem II": "#2E8B2D",
@@ -683,6 +695,7 @@ def make_svg(features, regions, seq, rec_id, organism, args):
     out = []; A = out.append
     A(f'<svg xmlns="http://www.w3.org/2000/svg" width="{S}" height="{S}" viewBox="0 0 {S} {S}">')
     # v1.0.9: embed compact provenance metadata without changing the drawing.
+    # cpDraw v1.0.1 deliberately omits the local input file name.
     svg_metadata = {
         "generator": PROGRAM_NAME,
         "version": VERSION,
@@ -691,7 +704,6 @@ def make_svg(features, regions, seq, rec_id, organism, args):
         "record_id": str(rec_id),
         "organism": str(organism),
         "genome_length_bp": L,
-        "input_file": Path(getattr(args, "genbank", "sequence.gb")).name,
     }
     A(f'<metadata id="cpDraw_metadata">{escape(json.dumps(svg_metadata, ensure_ascii=False, separators=(",", ":")))}</metadata>')
     A('<defs><marker id="greyArrow" markerWidth="5.2" markerHeight="4.2" refX="3.8" refY="2.1" '
@@ -1101,6 +1113,59 @@ def make_svg(features, regions, seq, rec_id, organism, args):
     A('</g></svg>')
     return "\n".join(out), mean, label_diagnostics
 
+# ---------- CLI safety helpers (cpDraw v1.0.1) ----------
+def spreadsheet_safe(value):
+    """Return text that spreadsheet programs will not interpret as a formula."""
+    text = str(value)
+    if text.lstrip(" \t\r\n").startswith(("=", "+", "-", "@")):
+        return "'" + text
+    return text
+
+
+def validate_finite(ap, name, value, minimum=None, maximum=None, strict_min=False):
+    """Validate a numeric CLI option and report failures through argparse."""
+    if isinstance(value, float) and not math.isfinite(value):
+        ap.error(f"{name} must be a finite number")
+    if minimum is not None and (value <= minimum if strict_min else value < minimum):
+        relation = "greater than" if strict_min else "at least"
+        ap.error(f"{name} must be {relation} {minimum}")
+    if maximum is not None and value > maximum:
+        ap.error(f"{name} must be at most {maximum}")
+
+
+def canonical_path(path):
+    """Resolve a path for collision checks without requiring it to exist."""
+    return Path(path).expanduser().resolve(strict=False)
+
+
+def validate_output_target(ap, path, force=False):
+    """Reject unsafe or accidental output replacement before any file is written."""
+    path = Path(path)
+    if path.is_symlink():
+        ap.error(f"refusing to write through a symbolic link: {path}")
+    if path.exists():
+        try:
+            info = path.stat()
+        except OSError as exc:
+            ap.error(f"cannot inspect output path {path}: {exc}")
+        if not stat.S_ISREG(info.st_mode):
+            ap.error(f"output path is not a regular file: {path}")
+        if info.st_nlink > 1:
+            ap.error(f"refusing to overwrite a file with multiple hard links: {path}")
+        if not force:
+            ap.error(f"output already exists: {path} (use --force to replace it)")
+    parent = path.parent
+    if not parent.exists() or not parent.is_dir():
+        ap.error(f"output directory does not exist: {parent}")
+
+
+def write_text_output(path, text, force=False, newline=None):
+    """Write a checked text output, using exclusive creation by default."""
+    mode = "w" if force else "x"
+    with Path(path).open(mode, encoding="utf-8", newline=newline) as fh:
+        fh.write(text)
+
+
 # ---------- CLI ----------
 def main():
     examples = f"""
@@ -1140,9 +1205,12 @@ Use --help to list all public options.
         description=f"{PROGRAM_NAME} {VERSION}: OGDRAW-like circular plastome map generator",
         epilog=examples,
         formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
     ap.add_argument("genbank", nargs="?", default="sequence.gb",
                     help="input GenBank file (default: sequence.gb)")
     ap.add_argument("-o", "--output")
+    ap.add_argument("--force", action="store_true",
+                    help="replace existing regular output files (symlinks are never followed)")
     ap.add_argument("--size", type=int, default=1200)
     ap.add_argument("--font-size", type=float, default=10.0)
     ap.add_argument("--block-outline-width", type=float, default=0.25, help="gene-block outline width (default: 0.25; 0 disables outlines)")
@@ -1179,20 +1247,42 @@ Use --help to list all public options.
     ap.add_argument("--trans-gap", type=int, default=10000)
     ap.add_argument("--center-text")
     args = ap.parse_args()
-    if args.block_outline_width < 0:
-        ap.error("--block-outline-width must be 0 or greater")
-    if args.ir_region_width < 0:
-        ap.error("--ir-region-width must be 0 or greater")
-    if args.ir_backbone_width < 0:
-        ap.error("--ir-backbone-width must be 0 or greater")
-    if args.gc_bars < 1:
-        ap.error("--gc-bars must be 1 or greater")
-    if args.gc_percent_span < 0 or args.gc_bar_width < 0:
-        ap.error("--gc-percent-span and --gc-bar-width must be 0 or greater")
+    validate_finite(ap, "--size", args.size, 1, 10_000)
+    validate_finite(ap, "--font-size", args.font_size, 0, 1_000, strict_min=True)
+    for name, value in (
+        ("--block-outline-width", args.block_outline_width),
+        ("--ir-region-width", args.ir_region_width),
+        ("--ir-backbone-width", args.ir_backbone_width),
+        ("--leader-width", args.leader_width),
+        ("--leader-label-clearance", args.leader_label_clearance),
+        ("--leader-line-clearance", args.leader_line_clearance),
+        ("--leader-promotion-clearance", args.leader_promotion_clearance),
+        ("--leader-elbow-clearance", args.leader_elbow_clearance),
+        ("--max-label-shift", args.max_label_shift),
+        ("--collision-radial-offset", args.collision_radial_offset),
+        ("--collision-padding", args.collision_padding),
+        ("--gc-percent-span", args.gc_percent_span),
+        ("--gc-bar-width", args.gc_bar_width),
+    ):
+        validate_finite(ap, name, value, 0, 10_000)
+    validate_finite(ap, "--radial-nudge", args.radial_nudge, -10_000, 10_000)
+    validate_finite(ap, "--leader-angle-threshold", args.leader_angle_threshold, 0, 10_000)
+    validate_finite(ap, "--collision-angle-step", args.collision_angle_step,
+                    0, 360, strict_min=True)
+    validate_finite(ap, "--gc-bars", args.gc_bars, 1, MAX_GC_BARS)
+    validate_finite(ap, "--gc-window", args.gc_window, 1, MAX_SEQUENCE_LENGTH)
+    validate_finite(ap, "--gc-step", args.gc_step, 1, MAX_SEQUENCE_LENGTH)
+    validate_finite(ap, "--trans-gap", args.trans_gap, 0, MAX_SEQUENCE_LENGTH)
 
     input_path = Path(args.genbank)
     if not input_path.is_file():
         ap.error(f"GenBank input file not found: {args.genbank}")
+    try:
+        input_size = input_path.stat().st_size
+    except OSError as exc:
+        ap.error(f"cannot inspect GenBank input file: {exc}")
+    if input_size > MAX_INPUT_BYTES:
+        ap.error(f"GenBank input exceeds the {MAX_INPUT_BYTES:,}-byte limit")
     try:
         from Bio import SeqIO
     except ImportError:
@@ -1203,24 +1293,44 @@ Use --help to list all public options.
             "  py -m pip install biopython    (Windows)",
             file=sys.stderr)
         raise SystemExit(1)
-    rec = SeqIO.read(str(input_path), "genbank")
+    try:
+        rec = SeqIO.read(str(input_path), "genbank")
+    except Exception as exc:
+        ap.error(f"could not parse GenBank input: {exc}")
+    if not rec.seq or len(rec.seq) > MAX_SEQUENCE_LENGTH:
+        ap.error(f"sequence length must be between 1 and {MAX_SEQUENCE_LENGTH:,} bp")
+    if len(rec.features) > MAX_FEATURES:
+        ap.error(f"feature count exceeds the {MAX_FEATURES:,} limit")
     feats = collect_features(rec, args.trans_gap, args.show_pseudogene)
     regs = collect_regions(rec)
     organism = (rec.annotations.get("organism")
                 or (rec.description.split(" chloroplast")[0] if rec.description else rec.id))
-    svg, mean, label_diagnostics = make_svg(feats, regs, str(rec.seq), rec.id, organism, args)
     base = Path(args.output) if args.output else Path(args.genbank).with_suffix("")
     if base.suffix.lower() in {".gb", ".gbk"}: base = base.with_suffix("")
-    svg_path = base.with_suffix(".svg"); svg_path.write_text(svg, encoding="utf-8")
-    created = [svg_path]
-    # v1.1.4: diagnostic CSV is opt-in. When requested, every data row records
-    # the generating program and exact version for provenance.
+    svg_path = base.with_suffix(".svg")
+    report_path = None
     if args.label_report:
         report_path = (base.with_name(base.name + "_label_report.csv")
                        if args.label_report == "__AUTO__"
                        else Path(args.label_report))
+    targets = [svg_path] + ([report_path] if report_path is not None else [])
+    input_canonical = canonical_path(input_path)
+    if any(canonical_path(path) == input_canonical for path in targets):
+        ap.error("an output path must not be the GenBank input path")
+    if len({canonical_path(path) for path in targets}) != len(targets):
+        ap.error("SVG and CSV output paths must be different")
+    for target in targets:
+        validate_output_target(ap, target, args.force)
+
+    svg, mean, label_diagnostics = make_svg(feats, regs, str(rec.seq), rec.id, organism, args)
+    write_text_output(svg_path, svg, args.force)
+    created = [svg_path]
+    # v1.1.4: diagnostic CSV is opt-in. When requested, every data row records
+    # the generating program and exact version for provenance.
+    if args.label_report:
         import csv
-        with report_path.open("w", newline="", encoding="utf-8-sig") as fh:
+        mode = "w" if args.force else "x"
+        with report_path.open(mode, newline="", encoding="utf-8-sig") as fh:
             fields = ["program", "version", "legacy_program", "legacy_version",
                       "gene", "strand", "natural_angle", "final_angle",
                       "angular_shift", "lane", "radius", "leader",
@@ -1238,6 +1348,9 @@ Use --help to list all public options.
                     cooked[key] = f"{cooked[key]:.4f}"
                 if cooked.get("leader_label_clearance") is not None:
                     cooked["leader_label_clearance"] = f"{cooked['leader_label_clearance']:.4f}"
+                for key, value in list(cooked.items()):
+                    if isinstance(value, str):
+                        cooked[key] = spreadsheet_safe(value)
                 writer.writerow(cooked)
         created.append(report_path)
     natural_count = sum(1 for row in label_diagnostics if not row["leader"])
