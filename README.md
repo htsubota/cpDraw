@@ -319,6 +319,7 @@ If you use cpDraw, please cite the archived software release and the associated 
 
 - Tsubota, H. 2026a. cpDraw (Version v1.0.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.23771064.
 - Tsubota, H. 2026b. cpDraw: a Python-based tool for generating editable circular plastid genome maps. Hikobia 19(4): 225–231. https://doi.org/10.60287/hikobia.19.4_225.
+- Tsubota, H. 2027. cpDraw (Version v1.0.1) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.25855979.
 
 ### Software releases
 
