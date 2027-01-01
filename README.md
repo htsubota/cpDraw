@@ -405,4 +405,4 @@ Hiromi Tsubota
 Hiroshima University
 
 For questions, bug reports, or suggestions regarding cpDraw,
-please use the GitHub Issues page.
+please use the [GitHub Issues page](https://github.com/htsubota/cpDraw/issues).
