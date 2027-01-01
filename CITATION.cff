@@ -5,6 +5,7 @@ abstract: "A stand-alone Python command-line program for generating editable cir
 type: software
 version: "1.0.1"
 date-released: "2027-01-01"
+doi: "10.5281/zenodo.25855979"
 repository-code: "https://github.com/htsubota/cpDraw"
 
 authors:
