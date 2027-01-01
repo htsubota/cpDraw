@@ -1,6 +1,6 @@
 # cpDraw
 
-**cpDraw v1.0.0** is a stand-alone Python command-line program for generating editable circular plastid genome maps from annotated GenBank files. It runs locally and produces SVG output without requiring a web server.
+**cpDraw v1.0.1** is a stand-alone Python command-line program for generating editable circular plastid genome maps from annotated GenBank files. It runs locally and produces SVG output without requiring a web server.
 
 cpDraw was developed from the former `plastome_draw` codebase. SVG metadata and optional diagnostic CSV files preserve the lineage as `plastome_draw v1.1.8`.
 
@@ -65,6 +65,8 @@ Output:
 sequence.svg
 ```
 
+If `sequence.svg` already exists, cpDraw will not overwrite it unless `--force` is specified.
+
 ### Specify a GenBank file
 
 ```bash
@@ -82,6 +84,18 @@ plastome.svg
 ```bash
 python cpdraw.py plastome.gb -o figure.svg
 ```
+
+### Overwrite an existing output file
+
+Starting with v1.0.1, cpDraw does not overwrite existing output files by default.
+
+To explicitly overwrite an existing regular output file, use `--force`:
+
+```bash
+python cpdraw.py plastome.gb -o figure.svg --force
+```
+
+Existing symbolic links and hard links are protected against unintended modification, even when `--force` is specified.
 
 ### Add the genomic coordinate ruler
 
@@ -116,6 +130,8 @@ plastome.svg
 plastome_label_report.csv
 ```
 
+If either output file already exists, cpDraw will not overwrite it unless `--force` is specified.
+
 ### Create a diagnostic CSV with a specified filename
 
 ```bash
@@ -130,35 +146,43 @@ The public repository includes a sample GenBank file and its cpDraw output:
 examples/
 ├── sequence.gb
 ├── sequence.svg
-└── sequence_label_report.csv.
+└── sequence_label_report.csv
 ```
 
-Generate the sample map with:
+Generate a sample map without overwriting the distributed SVG:
 
 ```bash
-python cpdraw.py examples/sequence.gb
+python cpdraw.py examples/sequence.gb -o sequence_test.svg
 ```
 
-Generate the sample map with the genomic coordinate ruler:
+Generate a sample map with the genomic coordinate ruler:
 
 ```bash
-python cpdraw.py examples/sequence.gb --show-scale
+python cpdraw.py examples/sequence.gb -o sequence_test.svg --show-scale
+```
+
+If `sequence_test.svg` already exists, choose another output filename or explicitly use `--force`.
+
+To regenerate and overwrite the distributed sample SVG:
+
+```bash
+python cpdraw.py examples/sequence.gb --force
 ```
 
 Generate the optional diagnostic CSV using the automatic report name:
 
 ```bash
-python cpdraw.py examples/sequence.gb --label-report
+python cpdraw.py examples/sequence.gb --label-report --force
 ```
 
-This creates:
+This creates or overwrites:
 
 ```text
 examples/sequence.svg
 examples/sequence_label_report.csv
 ```
 
-To avoid overwriting the distributed sample SVG while testing other settings, specify another output name:
+To preserve the distributed sample files while testing other settings, specify another output name:
 
 ```bash
 python cpdraw.py examples/sequence.gb -o sequence_test.svg --show-scale
@@ -187,9 +211,10 @@ SVG metadata records:
 - GenBank record ID
 - organism
 - genome length
-- input filename
 
-The diagnostic CSV records `cpDraw 1.0.0` and the `plastome_draw 1.1.8` lineage in every row.
+Starting with v1.0.1, the local input filename is no longer included in SVG metadata.
+
+The diagnostic CSV records `cpDraw 1.0.1` and the `plastome_draw 1.1.8` lineage in every row.
 
 ## Public command-line options
 
@@ -197,6 +222,7 @@ The diagnostic CSV records `cpDraw 1.0.0` and the `plastome_draw 1.1.8` lineage 
 |---|---:|---|
 | `genbank` | `sequence.gb` | Input GenBank file |
 | `-o`, `--output` | input basename | Output SVG path or basename |
+| `--force` | off | Explicitly allow overwriting existing regular output files |
 | `--size` | `1200` | SVG canvas size |
 | `--font-size` | `10.0` | Gene-label font size |
 | `--block-outline-width` | `0.25` | Gene-block outline width; `0` removes outlines |
@@ -213,7 +239,7 @@ The diagnostic CSV records `cpDraw 1.0.0` and the `plastome_draw 1.1.8` lineage 
 | `--collision-angle-step` | `0.18` | Tangential search step in degrees |
 | `--max-label-shift` | `7.0` | Maximum tangential shift before radial fallback |
 | `--collision-padding` | `1.2` | Padding for rotated-label collision detection |
-| `--gc-bars` | `3600` | Number of radial GC bars |
+| `--gc-bars` | `3600` | Number of radial GC bars (1–20000) |
 | `--gc-bar-width` | `1.0` | GC-bar stroke width at 1200 px |
 | `--trans-gap` | `10000` | Gap threshold in bp for trans-spliced feature handling |
 | `--center-text` | record-derived | Override center text |
@@ -245,23 +271,54 @@ Or specify the report name:
 python cpdraw.py plastome.gb --label-report diagnostics.csv
 ```
 
+Starting with v1.0.1, spreadsheet-sensitive values in diagnostic CSV output are protected against formula interpretation by spreadsheet applications.
+
+Existing CSV files are not overwritten unless `--force` is specified.
+
+## Changes in v1.0.1
+
+Version 1.0.1 is a maintenance release focused on security, robustness, and automated testing. The genome-map drawing algorithms remain unchanged.
+
+### Security and robustness
+
+- Added protection against spreadsheet formula injection in diagnostic CSV output.
+- Prevented unintended overwriting of existing output files.
+- Added the `--force` option for explicit overwriting.
+- Added protection against writing through symbolic and hard links.
+- Improved validation of numerical command-line parameters, including invalid, non-finite, and excessively large values.
+- Added checks for input/output path collisions.
+- Removed the local input filename from SVG metadata.
+
+### Automated testing
+
+- Added pytest-based functional and security tests.
+- Added SVG regression testing against cpDraw v1.0.0.
+- Added GitHub Actions for automated testing with Python 3.10, 3.11, 3.12, and 3.13.
+- All 21 automated tests passed.
+
+The SVG regression test confirmed identical visual SVG content between v1.0.0 and v1.0.1 for the tested GenBank input, excluding intentionally modified metadata.
+
+For testing instructions, see `TESTING.md`.
+
 ## Known limitations
 
 - In locally dense annotation regions, automatic leader-line routing may occasionally produce visually suboptimal bends.
 - GenBank annotation practices differ among records. Outputs should be checked against the source annotation, especially for partial, linear, legacy, or unusually structured records.
 - SVG output can be refined in vector-graphics software such as Inkscape, Adobe Illustrator, or Affinity Designer when final manual adjustment is needed.
-- PDF and EPS conversion are intentionally outside the scope of cpDraw v1.0.0.
+- PDF and EPS conversion are intentionally outside the scope of cpDraw v1.0.1.
 
 ## Citation
 
 Citation metadata are provided in `CITATION.cff`.
 
+The following citation refers to the archived v1.0.0 release. Citation information for v1.0.1 will be added after its Zenodo deposition.
+
 DOI: https://doi.org/10.5281/zenodo.23771064
 
-If you use cpDraw, please cite the archived software release:
+If you use cpDraw, please cite the archived software release and the associated publication:
 
-- Tsubota, H.  2026a.  cpDraw (Version v1.0.0) [Computer software].  Zenodo.  https://doi.org/10.5281/zenodo.23771064.
-- Tsubota, H.  2026b.  cpDraw: a Python-based tool for generating editable circular plastid genome maps.  Hikobia 19(4): 225-231.  https://doi.org/10.60287/hikobia.19.4_225.
+- Tsubota, H. 2026a. cpDraw (Version v1.0.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.23771064.
+- Tsubota, H. 2026b. cpDraw: a Python-based tool for generating editable circular plastid genome maps. Hikobia 19(4): 225–231. https://doi.org/10.60287/hikobia.19.4_225.
 
 ## Acknowledgements
 
@@ -292,6 +349,19 @@ cpDraw/
 ├── LICENSE
 ├── CITATION.cff
 ├── requirements.txt
+├── requirements-test.txt
+├── pytest.ini
+├── TESTING.md
+├── .github/
+│   └── workflows/
+│       └── tests.yml
+├── tests/
+│   ├── conftest.py
+│   ├── test_basic.py
+│   ├── test_security.py
+│   ├── test_regression.py
+│   └── baselines/
+│       └── cpdraw_v1_0_0.py
 └── examples/
     ├── sequence.gb
     ├── sequence.svg
@@ -299,6 +369,8 @@ cpDraw/
 ```
 
 ## Tested environment
+
+### v1.0.0
 
 cpDraw v1.0.0 was tested with:
 
@@ -314,9 +386,23 @@ cpDraw v1.0.0 was tested with:
   - Python 3.14.10
   - Biopython 1.88
 
+### v1.0.1
+
+cpDraw v1.0.1 was tested using GitHub Actions on Ubuntu runners with:
+
+- Python 3.10
+- Python 3.11
+- Python 3.12
+- Python 3.13
+
+All 21 pytest tests passed.
+
+These automated tests complement the platform-specific tests previously performed for v1.0.0.
+
 ## Contact
 
 Hiromi Tsubota  
 Hiroshima University
 
-Add a public contact email address before release if desired.
+For questions, bug reports, or suggestions regarding cpDraw,
+please use the [GitHub Issues page](https://github.com/htsubota/cpDraw/issues).
